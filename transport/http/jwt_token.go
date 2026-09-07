@@ -9,7 +9,9 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
+	"strings"
 
 	"intel/kbs/v1/constant"
 	"intel/kbs/v1/model"
@@ -66,7 +68,21 @@ func decodeCreateAuthTokenHttpRequest(_ context.Context, r *http.Request) (inter
 		return nil, ErrJsonDecodeFailed
 	}
 
+	req.ClientIP = normalizeClientIP(r)
 	return req, nil
+}
+
+func normalizeClientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		return strings.TrimSpace(strings.Split(xff, ",")[0])
+	}
+	if xrip := strings.TrimSpace(r.Header.Get("X-Real-IP")); xrip != "" {
+		return xrip
+	}
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
 }
 
 func encodeCreateAuthTokenHttpResponse(ctx context.Context, w http.ResponseWriter, response interface{}) error {

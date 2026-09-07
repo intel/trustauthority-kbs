@@ -9,21 +9,25 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"github.com/pkg/errors"
+	"math/big"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"intel/kbs/v1/defender"
+	"intel/kbs/v1/model"
+
 	"github.com/shaj13/go-guardian/v2/auth"
 	"github.com/shaj13/go-guardian/v2/auth/strategies/jwt"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/bcrypt"
-	"intel/kbs/v1/defender"
-	"intel/kbs/v1/model"
-	"math/big"
-	"net/http"
-	"time"
 )
 
 var defend *defender.Defender
 
 func InitDefender(maxAttempts, intervalMins, lockoutDurationMins int) {
+	log = logrus.WithField("user", "system")
 	defend = defender.New(maxAttempts,
 		time.Duration(intervalMins)*time.Minute,
 		time.Duration(lockoutDurationMins)*time.Minute)
@@ -45,6 +49,7 @@ func (mw loggingMiddleware) CreateAuthToken(ctx context.Context, request model.A
 }
 
 func (svc service) CreateAuthToken(ctx context.Context, request model.AuthTokenRequest, jwtAuth *model.JwtAuthz) (string, error) {
+	clientIP := normalizeTokenClientIP(request.ClientIP)
 
 	// check if username and password are provided
 	if request.Username == "" || request.Password == "" {
@@ -52,19 +57,36 @@ func (svc service) CreateAuthToken(ctx context.Context, request model.AuthTokenR
 		return "", &HandledError{Code: http.StatusBadRequest, Message: "Username and password of a valid user must be provided to get the token"}
 	}
 
+	// check if this client is banned or allowed to retrieve a token
+	if client, ok := defend.Client(clientIP); ok && client.Banned() && !client.BanExpired() {
+		log.Error("client is banned due to exceeded number of invalid attempts to get authorization token")
+		return "", &HandledError{Code: http.StatusTooManyRequests, Message: "maximum login attempts exceeded for this client. Banned"}
+	}
+
 	// check if user exists
 	users, err := svc.repository.UserStore.Search(&model.UserFilterCriteria{Username: request.Username})
 	if len(users) == 0 || err != nil {
 		log.WithError(err).Error("Error search for a user with given filter criteria")
+		// increment the count in case of invalid user, returns true if the client is banned after maxAttempt login
+		if defend.Inc(clientIP) {
+			log.Error("client is banned due to exceeded number of invalid attempts to get authorization token")
+			return "", &HandledError{Code: http.StatusTooManyRequests, Message: "maximum login attempts exceeded for this client. Banned"}
+		}
 		// introducing random delay to prevent authentication timing vulnerability in case of invalid user.
 		secureRandomDelay()
 		return "", &HandledError{Code: http.StatusUnauthorized, Message: "Invalid username or password"}
 	}
 
-	// check if this user is banned or allowed to retrieve a token
-	errorCode, err := checkIfUserBanned(users[0], request.Password)
-	if err != nil || errorCode != 0 {
-		return "", &HandledError{Code: errorCode, Message: err.Error()}
+	// match the password against the store passwordHash
+	err = bcrypt.CompareHashAndPassword(users[0].PasswordHash, []byte(request.Password))
+	if err != nil {
+		log.WithError(err).Error("Password does not match for the given user")
+		// increment the count in case of invalid password, returns true if the client is banned after maxAttempt login
+		if defend.Inc(clientIP) {
+			log.Error("client is banned due to exceeded number of invalid attempts to get authorization token")
+			return "", &HandledError{Code: http.StatusTooManyRequests, Message: "maximum login attempts exceeded for this client. Banned"}
+		}
+		return "", &HandledError{Code: http.StatusUnauthorized, Message: "invalid username or password"}
 	}
 
 	// generate token
@@ -77,46 +99,23 @@ func (svc service) CreateAuthToken(ctx context.Context, request model.AuthTokenR
 		log.WithError(err).Error("Error while generating a token")
 		return "", &HandledError{Code: http.StatusInternalServerError, Message: "Error while generating a token"}
 	}
-	return token, err
+
+	// If we found the client earlier in the defend list, we should now remove as client is authorized
+	if client, ok := defend.Client(clientIP); ok {
+		defend.RemoveClient(client.Key())
+	}
+	return token, nil
 }
 
-func checkIfUserBanned(user model.UserInfo, passwordProvided string) (int, error) {
-	// first let us make sure that this is not a user that is banned
-	foundInDefendList := false
-	// check if we have an entry for the client in the defend map.
-	// There are several scenarios in this case
-	if client, ok := defend.Client(user.Username); ok {
-		foundInDefendList = true
-		if client.Banned() {
-			// case 1. Client is banned - however, the ban expired but cleanup is not done.
-			// just delete the client from the map
-			if client.BanExpired() {
-				defend.RemoveClient(client.Key())
-			} else {
-				log.Error("user is banned due to exceeded number of invalid attempts to get authorization token")
-				return http.StatusTooManyRequests, errors.Errorf("maximum login attempts exceeded for user : %s. Banned ", user.Username)
-			}
-		}
+func normalizeTokenClientIP(ip string) string {
+	trimmed := strings.TrimSpace(ip)
+	if trimmed == "" {
+		return "unknown-client"
 	}
-
-	// match the password against the store passwordHash
-	err := bcrypt.CompareHashAndPassword(user.PasswordHash, []byte(passwordProvided))
-	if err != nil {
-		log.WithError(err).Error("Password does not match for the given user")
-		// increment the count in case of invalid password, returns true if the user is banned after maxAttempt login
-		if defend.Inc(user.Username) {
-			log.Error("user is banned due to exceeded number of invalid attempts to get authorization token")
-			return http.StatusTooManyRequests, errors.Errorf("authentication failure - maximum login attempts exceeded for user : %s. Banned ", user.Username)
-		}
-		return http.StatusUnauthorized, errors.Errorf("invalid username or password provided")
+	if host, _, err := net.SplitHostPort(trimmed); err == nil {
+		return host
 	}
-	// If we found the user earlier in the defend list, we should now remove as user is authorized
-	if foundInDefendList {
-		if client, ok := defend.Client(user.Username); ok {
-			defend.RemoveClient(client.Key())
-		}
-	}
-	return 0, nil
+	return trimmed
 }
 
 // secureRandomDelay introduces a cryptographically secure random delay between min and max durations.

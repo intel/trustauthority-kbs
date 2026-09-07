@@ -27,4 +27,6 @@ type AuthTokenRequest struct {
 	// required: true
 	// example: testPassword
 	Password string `json:"password"`
+	// ClientIP is populated by the transport layer and used for login throttling.
+	ClientIP string `json:"-"`
 }

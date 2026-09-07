@@ -13,11 +13,14 @@ import (
 	"intel/kbs/v1/mocks"
 	"intel/kbs/v1/model"
 	"intel/kbs/v1/repository"
+	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/onsi/gomega"
 	jwtStrategy "github.com/shaj13/go-guardian/v2/auth/strategies/jwt"
 	"github.com/stretchr/testify/mock"
+	"golang.org/x/crypto/bcrypt"
 )
 
 var mockUserStore *mocks.MockUserStore = mocks.NewFakeUserStore()
@@ -121,4 +124,117 @@ func TestAuthTokenCreateWithInvalidJwtAuthz(t *testing.T) {
 	mockUserStore.On("Search", mock.Anything).Return(nil, nil).Once()
 	_, err := svc.CreateAuthToken(context.Background(), request, jwtAuthz)
 	g.Expect(err).To(gomega.HaveOccurred())
+}
+
+func TestCreateAuthTokenRateLimitsByClientIPAcrossUsernames(t *testing.T) {
+	InitDefender(constant.DefaultAuthDefendMaxAttempts, constant.DefaultAuthDefendIntervalMins, constant.DefaultAuthDefendLockoutMins)
+	g := gomega.NewGomegaWithT(t)
+
+	adminHash, err := bcrypt.GenerateFromPassword([]byte("adminPassword"), bcrypt.DefaultCost)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	keyHash, err := bcrypt.GenerateFromPassword([]byte("keyRetrievePassword"), bcrypt.DefaultCost)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+
+	userStore := &mocks.MockUserStore{UserStore: map[uuid.UUID]*model.UserInfo{
+		uuid.MustParse("ee37c360-7eae-4250-a677-6ee12adce8e2"): {
+			ID:           uuid.MustParse("ee37c360-7eae-4250-a677-6ee12adce8e2"),
+			Username:     "adminUser",
+			PasswordHash: adminHash,
+		},
+		uuid.MustParse("ed37c360-7eae-4250-a677-6ee12adce8e3"): {
+			ID:           uuid.MustParse("ed37c360-7eae-4250-a677-6ee12adce8e3"),
+			Username:     "keyRetrieveUser",
+			PasswordHash: keyHash,
+		},
+	}}
+
+	svc := LoggingMiddleware()(service{
+		repository: &repository.Repository{UserStore: userStore},
+		config:     &config.Configuration{BearerTokenValidityInMinutes: 5},
+	})
+
+	for i := 0; i < constant.DefaultAuthDefendMaxAttempts+1; i++ {
+		_, err := svc.CreateAuthToken(context.Background(), model.AuthTokenRequest{
+			Username: "adminUser",
+			Password: "wrong-password",
+			ClientIP: "203.0.113.7",
+		}, jwtAuthz)
+		if i < constant.DefaultAuthDefendMaxAttempts {
+			g.Expect(err).To(gomega.HaveOccurred())
+		} else {
+			g.Expect(err).To(gomega.HaveOccurred())
+			g.Expect(err.(interface{ StatusCode() int }).StatusCode()).To(gomega.Equal(http.StatusTooManyRequests))
+		}
+	}
+
+	_, err = svc.CreateAuthToken(context.Background(), model.AuthTokenRequest{
+		Username: "keyRetrieveUser",
+		Password: "keyRetrievePassword",
+		ClientIP: "203.0.113.7",
+	}, jwtAuthz)
+	g.Expect(err).To(gomega.HaveOccurred())
+	g.Expect(err.(interface{ StatusCode() int }).StatusCode()).To(gomega.Equal(http.StatusTooManyRequests))
+}
+
+func TestCreateAuthTokenRateLimitsInvalidUsernamesByClientIP(t *testing.T) {
+	InitDefender(constant.DefaultAuthDefendMaxAttempts, constant.DefaultAuthDefendIntervalMins, constant.DefaultAuthDefendLockoutMins)
+	g := gomega.NewGomegaWithT(t)
+
+	svc := LoggingMiddleware()(svcJWTTestInstance)
+	request := model.AuthTokenRequest{Username: "ghost-user", Password: "wrong-password", ClientIP: "203.0.113.11"}
+	for i := 0; i < constant.DefaultAuthDefendMaxAttempts+1; i++ {
+		mockUserStore.On("Search", mock.Anything).Return([]model.UserInfo{}, nil).Once()
+		_, err := svc.CreateAuthToken(context.Background(), request, jwtAuthz)
+		if i < constant.DefaultAuthDefendMaxAttempts {
+			g.Expect(err).To(gomega.HaveOccurred())
+		} else {
+			g.Expect(err).To(gomega.HaveOccurred())
+			g.Expect(err.(interface{ StatusCode() int }).StatusCode()).To(gomega.Equal(http.StatusTooManyRequests))
+		}
+	}
+}
+
+func TestCreateAuthTokenClearsClientIPBanOnSuccessfulLogin(t *testing.T) {
+	InitDefender(constant.DefaultAuthDefendMaxAttempts, constant.DefaultAuthDefendIntervalMins, constant.DefaultAuthDefendLockoutMins)
+	g := gomega.NewGomegaWithT(t)
+
+	hash, err := bcrypt.GenerateFromPassword([]byte("adminPassword"), bcrypt.DefaultCost)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+
+	userStore := &mocks.MockUserStore{UserStore: map[uuid.UUID]*model.UserInfo{
+		uuid.MustParse("ee37c360-7eae-4250-a677-6ee12adce8e2"): {
+			ID:           uuid.MustParse("ee37c360-7eae-4250-a677-6ee12adce8e2"),
+			Username:     "adminUser",
+			PasswordHash: hash,
+		},
+	}}
+
+	svc := LoggingMiddleware()(service{
+		repository: &repository.Repository{UserStore: userStore},
+		config:     &config.Configuration{BearerTokenValidityInMinutes: 5},
+	})
+
+	for i := 0; i < constant.DefaultAuthDefendMaxAttempts; i++ {
+		_, err := svc.CreateAuthToken(context.Background(), model.AuthTokenRequest{
+			Username: "adminUser",
+			Password: "wrong-password",
+			ClientIP: "203.0.113.54",
+		}, jwtAuthz)
+		g.Expect(err).To(gomega.HaveOccurred())
+	}
+
+	_, err = svc.CreateAuthToken(context.Background(), model.AuthTokenRequest{
+		Username: "adminUser",
+		Password: "adminPassword",
+		ClientIP: "203.0.113.54",
+	}, jwtAuthz)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+
+	_, err = svc.CreateAuthToken(context.Background(), model.AuthTokenRequest{
+		Username: "adminUser",
+		Password: "wrong-password",
+		ClientIP: "203.0.113.54",
+	}, jwtAuthz)
+	g.Expect(err).To(gomega.HaveOccurred())
+	g.Expect(err.(interface{ StatusCode() int }).StatusCode()).To(gomega.Equal(http.StatusUnauthorized))
 }
