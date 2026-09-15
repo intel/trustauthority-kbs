@@ -41,6 +41,7 @@ const (
 	VaultClientToken                    = "vault.client-token"
 	VaultServerIP                       = "vault.server-ip"
 	VaultServerPort                     = "vault.server-port"
+	VaultRootCACertPath                 = "vault.root-ca-path"
 	BearerTokenValidityInMinutes        = "bearer-token-validity-in-minutes"
 	HttpReadHeaderTimeout               = "http-read-header-timeout"
 	AuthenticationDefendMaxAttempts     = "authentication-defend-max-attempts"
@@ -86,9 +87,10 @@ type KmipConfig struct {
 }
 
 type VaultConfig struct {
-	ServerIP    string `yaml:"server-ip" mapstructure:"server-ip"`
-	ServerPort  string `yaml:"server-port" mapstructure:"server-port"`
-	ClientToken string `yaml:"client-token" mapstructure:"client-token"`
+	ServerIP       string `yaml:"server-ip" mapstructure:"server-ip"`
+	ServerPort     string `yaml:"server-port" mapstructure:"server-port"`
+	ClientToken    string `yaml:"client-token" mapstructure:"client-token"`
+	RootCACertPath string `yaml:"root-ca-path" mapstructure:"root-ca-path"`
 }
 
 // init sets the configuration file name and type

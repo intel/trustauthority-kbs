@@ -7,9 +7,10 @@
 package config
 
 import (
-	"github.com/spf13/viper"
 	"intel/kbs/v1/constant"
 	"strings"
+
+	"github.com/spf13/viper"
 )
 
 // This init function sets the default values for viper keys.
@@ -56,9 +57,10 @@ func DefaultConfig() *Configuration {
 	if strings.ToLower(cfg.KeyManager) == constant.VaultKeyManager ||
 		strings.ToLower(cfg.KeyManager) == constant.OCIKeyManager {
 		cfg.Vault = VaultConfig{
-			ServerIP:    viper.GetString(VaultServerIP),
-			ServerPort:  viper.GetString(VaultServerPort),
-			ClientToken: viper.GetString(VaultClientToken),
+			ServerIP:       viper.GetString(VaultServerIP),
+			ServerPort:     viper.GetString(VaultServerPort),
+			ClientToken:    viper.GetString(VaultClientToken),
+			RootCACertPath: viper.GetString(VaultRootCACertPath),
 		}
 	} else {
 		cfg.Kmip = KmipConfig{

@@ -8,16 +8,18 @@ package vaultclient
 
 import (
 	"encoding/json"
+	"net/url"
+
+	constants "intel/kbs/v1/constant"
+	"intel/kbs/v1/model"
+
 	"github.com/hashicorp/vault/api"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	constants "intel/kbs/v1/constant"
-	"intel/kbs/v1/model"
-	"net/url"
 )
 
 type VaultClient interface {
-	InitializeClient(string, string, string) error
+	InitializeClient(string, string, string, string) error
 	CreateKey(*model.KeyAttributes) error
 	DeleteKey(string) error
 	GetKey(string) ([]byte, error)
@@ -32,15 +34,21 @@ func NewVaultClient() VaultClient {
 	return &vaultClient{}
 }
 
-func (vc *vaultClient) InitializeClient(serverIP string, serverPort string, clientToken string) error {
+func (vc *vaultClient) InitializeClient(serverIP string, serverPort string, clientToken string, rootCACertPath string) error {
 	serverURL := url.URL{
-		Scheme: "http",
+		Scheme: "https",
 		Host:   serverIP + ":" + serverPort,
 	}
-	// vaultAddr := "http://" + serverIP + ":" + serverPort
 	vaultAddr := serverURL.String()
 	config := &api.Config{
 		Address: vaultAddr,
+	}
+
+	tlsConfig := &api.TLSConfig{
+		CACert: rootCACertPath,
+	}
+	if err := config.ConfigureTLS(tlsConfig); err != nil {
+		return errors.Wrap(err, "vaultclient/vaultclient:InitializeClient() Failed to configure TLS for vault client")
 	}
 
 	client, err := api.NewClient(config)

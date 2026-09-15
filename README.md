@@ -136,6 +136,7 @@ Follow these instructions to install the Hashicorp vault KMS. If your organizati
     VAULT_SERVER_IP=<vault server IP address>
     VAULT_SERVER_PORT=<vault port number; default 8200>
     VAULT_CLIENT_TOKEN=<vault root token>
+    VAULT_ROOT_CA_PATH=<path to the CA certificate used to verify the Vault server, optional if the CA is already trusted by the host>
     ```
 
 #### Install PyKMIP
@@ -249,6 +250,7 @@ On Linux, follow the steps below to install the KBS:
    VAULT_SERVER_IP=<vault server IP address>
    VAULT_SERVER_PORT=<vault port number; default 8200>
    VAULT_CLIENT_TOKEN=<vault root token>
+   VAULT_ROOT_CA_PATH=<path to the CA certificate used to verify the Vault server, optional if the CA is already trusted by the host>
    ```
 
    ***PyKMIP configuration***

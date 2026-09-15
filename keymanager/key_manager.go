@@ -36,7 +36,7 @@ func NewKeyManager(cfg *config.Configuration) (KeyManager, error) {
 		return NewOCIManager(ociClient), nil
 	} else if strings.ToLower(cfg.KeyManager) == constant.VaultKeyManager {
 		vaultClient := vaultclient.NewVaultClient()
-		err := vaultClient.InitializeClient(cfg.Vault.ServerIP, cfg.Vault.ServerPort, cfg.Vault.ClientToken)
+		err := vaultClient.InitializeClient(cfg.Vault.ServerIP, cfg.Vault.ServerPort, cfg.Vault.ClientToken, cfg.Vault.RootCACertPath)
 		if err != nil {
 			return nil, errors.Wrap(err, "keymanager/key_manager:NewKeyManager() Failed to initialize vault client")
 		}

@@ -23,8 +23,8 @@ func NewMockVaultClient() *MockVaultClient {
 }
 
 // InitializeClient mocks base method
-func (m *MockVaultClient) InitializeClient(serverIP, serverPort, clientToken string) error {
-	args := m.Called(serverIP, serverPort, clientToken)
+func (m *MockVaultClient) InitializeClient(serverIP, serverPort, clientToken, rootCACertPath string) error {
+	args := m.Called(serverIP, serverPort, clientToken, rootCACertPath)
 	return args.Error(0)
 }
 

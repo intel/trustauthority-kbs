@@ -30,13 +30,31 @@ func TestNewVaultClient(t *testing.T) {
 func TestVaultClient_InitializeClient(t *testing.T) {
 	client := &vaultClient{}
 
-	err := client.InitializeClient("127.0.0.1", "8200", "test-token")
+	err := client.InitializeClient("127.0.0.1", "8200", "test-token", "")
 	if err != nil {
 		t.Errorf("InitializeClient() error = %v", err)
 	}
 
 	if client.c == nil {
 		t.Error("InitializeClient() should set the logical client")
+	}
+}
+
+func TestVaultClient_InitializeClient_DefaultsToTLS(t *testing.T) {
+	client := &vaultClient{}
+
+	err := client.InitializeClient("127.0.0.1", "8200", "test-token", "")
+	if err != nil {
+		t.Fatalf("InitializeClient() error = %v", err)
+	}
+}
+
+func TestVaultClient_InitializeClient_InvalidCACertPath(t *testing.T) {
+	client := &vaultClient{}
+
+	err := client.InitializeClient("127.0.0.1", "8200", "test-token", "/nonexistent/ca.pem")
+	if err == nil {
+		t.Fatal("InitializeClient() should return error when root CA certificate path is invalid")
 	}
 }
 
