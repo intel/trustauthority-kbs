@@ -24,6 +24,19 @@ func validateAttestationTokenClaims(tokenClaims *model.AttestationTokenClaim, tr
 		return errors.New("attestation_type is empty in key-transfer policy")
 	}
 
+	// Fail-closed debug baseline. A debuggable TEE's memory is readable by its
+	// host, so no key may be released to one. Covers both v1 and v2 token
+	// shapes: ToAttestationTokenClaim() lifts dbgstat out of the TEE sub-object.
+	if tokenClaims.DbgStat == "enabled" {
+		return errors.New("attesting TEE reports dbgstat=enabled")
+	}
+	if tokenClaims.TDXClaims != nil && (tokenClaims.TdxIsDebuggable || tokenClaims.TdxTDAttributeDebug) {
+		return errors.New("attesting TD is debuggable")
+	}
+	if tokenClaims.SGXClaims != nil && tokenClaims.SgxIsDebuggable {
+		return errors.New("attesting enclave is debuggable")
+	}
+
 	for _, attType := range transferPolicy.AttestationType {
 		switch attType {
 		case model.SGX:
@@ -32,6 +45,11 @@ func validateAttestationTokenClaims(tokenClaims *model.AttestationTokenClaim, tr
 			}
 			if tokenClaims.SGXClaims == nil {
 				return errors.New("sgx claims missing from attestation token")
+			}
+			// A policy must constrain something; otherwise any valid SGX
+			// token satisfies it.
+			if transferPolicy.SGX.Attributes == nil && transferPolicy.SGX.PolicyIds == nil {
+				return errors.New("sgx policy constrains nothing: attributes or policy_ids is required")
 			}
 			if transferPolicy.SGX.PolicyIds != nil {
 				if !isPolicyIdMatched(tokenClaims.PolicyIdsMatched, transferPolicy.SGX.PolicyIds) {
@@ -53,6 +71,11 @@ func validateAttestationTokenClaims(tokenClaims *model.AttestationTokenClaim, tr
 			}
 			if tokenClaims.TDXClaims == nil {
 				return errors.New("tdx claims missing from attestation token")
+			}
+			// A policy must constrain something; otherwise any valid TDX
+			// token satisfies it.
+			if transferPolicy.TDX.Attributes == nil && transferPolicy.TDX.PolicyIds == nil {
+				return errors.New("tdx policy constrains nothing: attributes or policy_ids is required")
 			}
 			if transferPolicy.TDX.PolicyIds != nil {
 				if !isPolicyIdMatched(tokenClaims.PolicyIdsMatched, transferPolicy.TDX.PolicyIds) {

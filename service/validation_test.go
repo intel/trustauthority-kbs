@@ -616,8 +616,10 @@ func TestValidateNVGPUClaims(t *testing.T) {
 	makeCompositePolicy := func(nvgpu *model.NvgpuPolicy) *model.KeyTransferPolicy {
 		return &model.KeyTransferPolicy{
 			AttestationType: model.AttesterTypes{model.TDX, model.NVGPU},
-			TDX:             &model.TdxPolicy{},
-			NVGPU:           nvgpu,
+			TDX: &model.TdxPolicy{Attributes: &model.TdxAttributes{
+				MRTD: []string{cns.ValidMRTD},
+			}},
+			NVGPU: nvgpu,
 		}
 	}
 
@@ -625,7 +627,7 @@ func TestValidateNVGPUClaims(t *testing.T) {
 	makeToken := func(overallResult *bool, details map[string]model.NVGPUClaimDetail) *model.AttestationTokenClaim {
 		return &model.AttestationTokenClaim{
 			AttesterType:          model.TDX,
-			TDXClaims:             &model.TDXClaims{},
+			TDXClaims:             &model.TDXClaims{TdxMRTD: cns.ValidMRTD},
 			NVGPUOverallAttResult: overallResult,
 			NVGPUClaimDetails:     details,
 		}
