@@ -45,7 +45,8 @@ func TestValidateAttestationTokenClaimsSGX(t *testing.T) {
 
 	json.Unmarshal([]byte(policyReqJsonStr), transferPolicy)
 	err := validateAttestationTokenClaims(tokenClaims, transferPolicy)
-	g.Expect(err).NotTo(gomega.HaveOccurred())
+	// An sgx sub-policy that pins no enclave identity must not release a key.
+	g.Expect(err).To(gomega.HaveOccurred())
 
 	policyReqJsonStr = `{
 		"id": "3b9d565a-6ff5-4e5a-a0a8-64f3183d1722",
@@ -191,7 +192,8 @@ func TestValidateAttestationTokenClaimsTDX(t *testing.T) {
 
 	json.Unmarshal([]byte(policyReqJsonStr), transferPolicy)
 	err := validateAttestationTokenClaims(tokenClaims, transferPolicy)
-	g.Expect(err).NotTo(gomega.HaveOccurred())
+	// A tdx sub-policy that pins no TD identity must not release a key.
+	g.Expect(err).To(gomega.HaveOccurred())
 
 	policyReqJsonStr = `{
 		"id": "3b9d565a-6ff5-4e5a-a0a8-64f3183d1722",
@@ -603,6 +605,129 @@ func TestValidateAttestationTokenClaims(t *testing.T) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// TestValidateAttestationTokenClaimsRequiresIdentityConstraint verifies that a
+// policy which declares an attestation type but binds no TEE identity never
+// releases a key, even when the sub-policy or its attributes object is present
+// but empty.
+func TestValidateAttestationTokenClaimsRequiresIdentityConstraint(t *testing.T) {
+	sgxToken := func() *model.AttestationTokenClaim {
+		return &model.AttestationTokenClaim{
+			SGXClaims: &model.SGXClaims{
+				SgxMrEnclave: cns.ValidMrEnclave,
+				SgxMrSigner:  cns.ValidMrSigner,
+				SgxIsvProdId: oneVal,
+				SgxIsvSvn:    oneVal,
+			},
+			AttesterTcbStatus: "OK",
+			AttesterType:      model.SGX,
+			Version:           "1",
+		}
+	}
+	tdxToken := func() *model.AttestationTokenClaim {
+		return &model.AttestationTokenClaim{
+			TDXClaims: &model.TDXClaims{
+				TdxMrSeam:       cns.ValidMrSeam,
+				TdxMrSignerSeam: cns.ValidMrSignerSeam,
+				TdxMRTD:         cns.ValidMRTD,
+				TdxRTMR0:        cns.ValidRTMR0,
+				TdxRTMR1:        cns.ValidRTMR1,
+				TdxRTMR2:        cns.ValidRTMR2,
+				TdxRTMR3:        cns.ValidRTMR3,
+			},
+			AttesterTcbStatus: "OK",
+			AttesterType:      model.TDX,
+			Version:           "1",
+		}
+	}
+
+	tests := []struct {
+		name      string
+		policy    *model.KeyTransferPolicy
+		claims    *model.AttestationTokenClaim
+		wantAllow bool
+	}{
+		{
+			name: "sgx empty attributes object",
+			policy: &model.KeyTransferPolicy{
+				AttestationType: model.AttesterTypes{model.SGX},
+				SGX:             &model.SgxPolicy{Attributes: &model.SgxAttributes{}},
+			},
+			claims: sgxToken(),
+		},
+		{
+			name: "tdx empty attributes object",
+			policy: &model.KeyTransferPolicy{
+				AttestationType: model.AttesterTypes{model.TDX},
+				TDX:             &model.TdxPolicy{Attributes: &model.TdxAttributes{}},
+			},
+			claims: tdxToken(),
+		},
+		{
+			name: "sgx tcb freshness only is not an identity constraint",
+			policy: &model.KeyTransferPolicy{
+				AttestationType: model.AttesterTypes{model.SGX},
+				SGX: &model.SgxPolicy{Attributes: &model.SgxAttributes{
+					EnforceTCBUptoDate: boolPtr(true),
+				}},
+			},
+			claims: sgxToken(),
+		},
+		{
+			name: "tdx tcb freshness only is not an identity constraint",
+			policy: &model.KeyTransferPolicy{
+				AttestationType: model.AttesterTypes{model.TDX},
+				TDX: &model.TdxPolicy{Attributes: &model.TdxAttributes{
+					EnforceTCBUptoDate: boolPtr(true),
+				}},
+			},
+			claims: tdxToken(),
+		},
+		{
+			name: "tdx empty policy_ids list",
+			policy: &model.KeyTransferPolicy{
+				AttestationType: model.AttesterTypes{model.TDX},
+				TDX:             &model.TdxPolicy{PolicyIds: []uuid.UUID{}},
+			},
+			claims: tdxToken(),
+		},
+		{
+			name: "sgx mrsigner binds identity",
+			policy: &model.KeyTransferPolicy{
+				AttestationType: model.AttesterTypes{model.SGX},
+				SGX: &model.SgxPolicy{Attributes: &model.SgxAttributes{
+					MrSigner: []string{cns.ValidMrSigner},
+				}},
+			},
+			claims:    sgxToken(),
+			wantAllow: true,
+		},
+		{
+			name: "tdx mrtd binds identity",
+			policy: &model.KeyTransferPolicy{
+				AttestationType: model.AttesterTypes{model.TDX},
+				TDX: &model.TdxPolicy{Attributes: &model.TdxAttributes{
+					MRTD: []string{cns.ValidMRTD},
+				}},
+			},
+			claims:    tdxToken(),
+			wantAllow: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			g := gomega.NewGomegaWithT(t)
+			err := validateAttestationTokenClaims(test.claims, test.policy)
+			if test.wantAllow {
+				g.Expect(err).NotTo(gomega.HaveOccurred())
+				return
+			}
+			g.Expect(err).To(gomega.HaveOccurred())
+			g.Expect(err.Error()).To(gomega.ContainSubstring("constrains no"))
+		})
+	}
+}
 
 // TestValidateNVGPUClaims covers the NVGPU-specific validation paths in
 // validateNVGPUClaims and validateAttestationTokenClaims (NVGPU branch).

@@ -46,10 +46,10 @@ func validateAttestationTokenClaims(tokenClaims *model.AttestationTokenClaim, tr
 			if tokenClaims.SGXClaims == nil {
 				return errors.New("sgx claims missing from attestation token")
 			}
-			// A policy must constrain something; otherwise any valid SGX
-			// token satisfies it.
-			if transferPolicy.SGX.Attributes == nil && transferPolicy.SGX.PolicyIds == nil {
-				return errors.New("sgx policy constrains nothing: attributes or policy_ids is required")
+			// A policy must pin an enclave identity; otherwise any genuinely
+			// attested enclave satisfies it and the key is released to anyone.
+			if !transferPolicy.SGX.ConstrainsIdentity() {
+				return errors.New("sgx policy constrains no enclave identity: at least one of mrsigner, isvprodid, mrenclave, isvsvn or policy_ids is required")
 			}
 			if transferPolicy.SGX.PolicyIds != nil {
 				if !isPolicyIdMatched(tokenClaims.PolicyIdsMatched, transferPolicy.SGX.PolicyIds) {
@@ -72,10 +72,10 @@ func validateAttestationTokenClaims(tokenClaims *model.AttestationTokenClaim, tr
 			if tokenClaims.TDXClaims == nil {
 				return errors.New("tdx claims missing from attestation token")
 			}
-			// A policy must constrain something; otherwise any valid TDX
-			// token satisfies it.
-			if transferPolicy.TDX.Attributes == nil && transferPolicy.TDX.PolicyIds == nil {
-				return errors.New("tdx policy constrains nothing: attributes or policy_ids is required")
+			// A policy must pin a TD identity; otherwise any genuinely attested
+			// trust domain satisfies it and the key is released to anyone.
+			if !transferPolicy.TDX.ConstrainsIdentity() {
+				return errors.New("tdx policy constrains no TD identity: at least one of mrsignerseam, mrseam, seamsvn, mrtd, rtmr0-3 or policy_ids is required")
 			}
 			if transferPolicy.TDX.PolicyIds != nil {
 				if !isPolicyIdMatched(tokenClaims.PolicyIdsMatched, transferPolicy.TDX.PolicyIds) {

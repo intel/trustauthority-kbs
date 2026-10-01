@@ -207,6 +207,15 @@ func validateKeyTransferPolicy(policyCreateReq model.KeyTransferPolicy) error {
 		}
 	}
 
+	// A declared attester must pin an identity, otherwise the policy is
+	// satisfied by any genuinely attested TEE of that type.
+	if policyCreateReq.AttestationType.Contains(model.SGX) && !policyCreateReq.SGX.ConstrainsIdentity() {
+		return errors.New("sgx policy must constrain enclave identity: at least one of mrsigner, isvprodid, mrenclave, isvsvn or policy_ids is required")
+	}
+	if policyCreateReq.AttestationType.Contains(model.TDX) && !policyCreateReq.TDX.ConstrainsIdentity() {
+		return errors.New("tdx policy must constrain TD identity: at least one of mrsignerseam, mrseam, seamsvn, mrtd, rtmr0-3 or policy_ids is required")
+	}
+
 	// When NVGPU is part of the policy the nvgpu sub-policy must be present;
 	// otherwise the policy will always fail at key-transfer time.
 	if policyCreateReq.AttestationType.Contains(model.NVGPU) && policyCreateReq.NVGPU == nil {

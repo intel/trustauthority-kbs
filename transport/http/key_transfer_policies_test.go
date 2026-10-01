@@ -253,6 +253,65 @@ func TestKeyTransferPolicyCreateValidTDXData(t *testing.T) {
 	g.Expect(recorder.Code).To(gomega.Equal(http.StatusCreated))
 }
 
+// TestKeyTransferPolicyCreateRejectsNonBindingPolicy verifies that a policy
+// declaring an attester but pinning no TEE identity is refused at creation,
+// so it can never be stored and later satisfied by any attested TEE.
+func TestKeyTransferPolicyCreateRejectsNonBindingPolicy(t *testing.T) {
+	tests := []struct {
+		name   string
+		policy string
+	}{
+		{
+			name:   "tdx empty sub-policy",
+			policy: `{"attestation_type":"TDX","tdx":{}}`,
+		},
+		{
+			name:   "tdx empty attributes object",
+			policy: `{"attestation_type":"TDX","tdx":{"attributes":{}}}`,
+		},
+		{
+			name:   "tdx tcb freshness only",
+			policy: `{"attestation_type":"TDX","tdx":{"attributes":{"enforce_tcb_upto_date":true}}}`,
+		},
+		{
+			name:   "sgx empty attributes object",
+			policy: `{"attestation_type":"SGX","sgx":{"attributes":{}}}`,
+		},
+		{
+			name:   "sgx tcb freshness only",
+			policy: `{"attestation_type":"SGX","sgx":{"attributes":{"enforce_tcb_upto_date":true}}}`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			g := gomega.NewGomegaWithT(t)
+
+			mockService := &MockService{}
+			mockService.On("CreateKeyTransferPolicy", mock.Anything, mock.Anything).
+				Return(&model.KeyTransferPolicy{}, nil)
+			handler := createMockHandler(mockService)
+
+			err := setKeyTransferPolicyHandler(mockService, mux.NewRouter(), nil, jwtAuth)
+			g.Expect(err).NotTo(gomega.HaveOccurred())
+
+			req, _ := http.NewRequest(http.MethodPost, "/kbs/v1/key-transfer-policies", bytes.NewReader([]byte(test.policy)))
+			req.Header.Set("Accept", HTTPMediaTypeJson)
+			req.Header.Set("Content-type", HTTPMediaTypeJson)
+			req.Header.Set("Authorization", "Bearer "+authToken)
+
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
+
+			res := recorder.Result()
+			defer res.Body.Close()
+
+			g.Expect(recorder.Code).To(gomega.Equal(http.StatusBadRequest))
+			mockService.AssertNotCalled(t, "CreateKeyTransferPolicy", mock.Anything, mock.Anything)
+		})
+	}
+}
+
 func TestKeyTransferPolicyCreateInvalidContentTypeHeader(t *testing.T) {
 	g := gomega.NewGomegaWithT(t)
 	res1 := &model.KeyTransferPolicy{}
@@ -908,7 +967,9 @@ func TestKeyTransferPolicyCreateValidTDXNVGPUData(t *testing.T) {
 	keyJson := `{
 		"attestation_type": ["TDX","NVGPU"],
 		"tdx": {
-			"attributes": {}
+			"attributes": {
+				"mrtd": ["` + cns.ValidMRTD + `"]
+			}
 		},
 		"nvgpu": {}
 	}`

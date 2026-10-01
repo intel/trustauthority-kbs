@@ -60,12 +60,54 @@ type SgxAttributes struct {
 	EnforceTCBUptoDate *bool `json:"enforce_tcb_upto_date,omitempty"`
 }
 
+// ConstrainsIdentity reports whether the policy pins at least one SGX enclave
+// identity. enforce_tcb_upto_date is a TCB freshness control, not an identity,
+// so it alone does not bind the policy to any particular enclave.
+func (p *SgxPolicy) ConstrainsIdentity() bool {
+	if p == nil {
+		return false
+	}
+	if len(p.PolicyIds) > 0 {
+		return true
+	}
+	if p.Attributes == nil {
+		return false
+	}
+	return len(p.Attributes.MrSigner) > 0 ||
+		len(p.Attributes.IsvProductId) > 0 ||
+		len(p.Attributes.MrEnclave) > 0 ||
+		p.Attributes.IsvSvn != nil
+}
+
 type TdxPolicy struct {
 	// Attributes that define TDX Trusted Domain
 	Attributes *TdxAttributes `json:"attributes,omitempty"`
 	// List of Policy IDs which are matched in ITA
 	// example: [ 4517534b-a758-4447-7d2f-3e5606152ed6, 34568456-2398-3875-7453-395766152ed6 ]
 	PolicyIds []uuid.UUID `json:"policy_ids,omitempty"`
+}
+
+// ConstrainsIdentity reports whether the policy pins at least one TD identity.
+// enforce_tcb_upto_date is a TCB freshness control, not an identity, so it
+// alone does not bind the policy to any particular trust domain.
+func (p *TdxPolicy) ConstrainsIdentity() bool {
+	if p == nil {
+		return false
+	}
+	if len(p.PolicyIds) > 0 {
+		return true
+	}
+	if p.Attributes == nil {
+		return false
+	}
+	return len(p.Attributes.MrSignerSeam) > 0 ||
+		len(p.Attributes.MrSeam) > 0 ||
+		p.Attributes.SeamSvn != nil ||
+		len(p.Attributes.MRTD) > 0 ||
+		p.Attributes.RTMR0 != "" ||
+		p.Attributes.RTMR1 != "" ||
+		p.Attributes.RTMR2 != "" ||
+		p.Attributes.RTMR3 != ""
 }
 
 type TdxAttributes struct {
