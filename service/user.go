@@ -122,6 +122,7 @@ func (svc service) UpdateUser(ctx context.Context, updateUserReq *model.UpdateUs
 		}
 		user.PasswordHash = passwordHash
 	}
+	user.AuthVersion++
 	updatedUser, err := svc.repository.UserStore.Update(user)
 	if err != nil {
 		log.WithError(err).Error("Error while updating the user")

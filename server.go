@@ -14,6 +14,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"intel/kbs/v1/clients/ita"
+	"intel/kbs/v1/model"
 	"intel/kbs/v1/tasks"
 	"net/http"
 	"os"
@@ -128,16 +129,16 @@ func (app *App) startServer() error {
 		return err
 	}
 
-	// Reject tokens for users that have been deleted since the token was issued.
-	jwtAuthZ.UserExistsFunc = func(id uuid.UUID) (bool, error) {
+	// Load current user state so account changes invalidate previously issued tokens.
+	jwtAuthZ.UserStateFunc = func(id uuid.UUID) (*model.UserInfo, error) {
 		user, err := repository.UserStore.Retrieve(id)
 		if err != nil {
 			if err.Error() == directory.RecordNotFound {
-				return false, nil
+				return nil, nil
 			}
-			return false, err
+			return nil, err
 		}
-		return user != nil, nil
+		return user, nil
 	}
 
 	// initialize defender

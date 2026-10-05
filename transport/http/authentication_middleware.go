@@ -9,9 +9,11 @@ package http
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/shaj13/go-guardian/v2/auth"
+	"github.com/shaj13/go-guardian/v2/auth/strategies/token"
 	log "github.com/sirupsen/logrus"
 	"intel/kbs/v1/constant"
 	"intel/kbs/v1/model"
@@ -27,9 +29,49 @@ func authMiddleware(next http.Handler, authz *model.JwtAuthz) http.HandlerFunc {
 			http.Error(w, http.StatusText(code), code)
 			return
 		}
-		// Verify the authenticated user still exists in the store.
-		// This ensures tokens belonging to deleted users are rejected.
-		if authz.UserExistsFunc != nil {
+		if authz.UserStateFunc != nil {
+			userID, parseErr := uuid.Parse(user.GetID())
+			if parseErr != nil {
+				log.WithError(parseErr).Error("Request unauthorized: invalid JWT subject")
+				http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+				return
+			}
+			currentUser, lookupErr := authz.UserStateFunc(userID)
+			if lookupErr != nil {
+				log.WithError(lookupErr).WithField("user_id", userID.String()).Error("Request failed: unable to validate JWT user state")
+				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+				return
+			}
+			if currentUser == nil {
+				log.WithField("user_id", userID.String()).Error("Request unauthorized: user no longer exists")
+				http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+				return
+			}
+			if user.GetExtensions().Get(model.JWTAuthVersionExtension) != strconv.FormatUint(currentUser.AuthVersion, 10) {
+				log.WithField("user_id", userID.String()).Error("Request unauthorized: JWT session has been revoked")
+				http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+				return
+			}
+
+			tokenScopes := token.GetNamedScopes(user)
+			if len(tokenScopes) == 0 {
+				log.WithField("user_id", userID.String()).Error("Request unauthorized: JWT has no permission scopes")
+				http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+				return
+			}
+			currentPermissions := make(map[string]struct{}, len(currentUser.Permissions))
+			for _, permission := range currentUser.Permissions {
+				currentPermissions[permission] = struct{}{}
+			}
+			for _, scope := range tokenScopes {
+				if _, allowed := currentPermissions[scope]; !allowed {
+					log.WithField("user_id", userID.String()).Error("Request unauthorized: JWT contains a revoked permission")
+					http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+					return
+				}
+			}
+		} else if authz.UserExistsFunc != nil {
+			// Keep compatibility for handlers configured with an existence-only callback.
 			userID, parseErr := uuid.Parse(user.GetID())
 			if parseErr != nil {
 				log.WithError(parseErr).Error("Request unauthorized: invalid user ID claim")

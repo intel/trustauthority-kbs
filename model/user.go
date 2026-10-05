@@ -15,6 +15,7 @@ type UserInfo struct {
 	ID           uuid.UUID `json:"id"`
 	CreatedAt    time.Time `json:"created_at,omitempty"`
 	UpdatedAt    time.Time `json:"updated_at,omitempty"`
+	AuthVersion  uint64    `json:"auth_version"`
 	Username     string    `json:"username"`
 	PasswordHash []byte    `json:"password_hash"`
 	PasswordCost int       `json:"password_cost"`

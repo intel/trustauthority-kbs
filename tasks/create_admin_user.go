@@ -47,6 +47,7 @@ func (ac *CreateAdminUser) CreateAdminUser() error {
 		existingUser.PasswordHash = passwordHash
 		existingUser.PasswordCost = bcrypt.DefaultCost
 		existingUser.Permissions = constant.AdminPermissions
+		existingUser.AuthVersion++
 		_, err = ac.UserStore.Update(existingUser)
 		if err != nil {
 			return errors.Wrap(err, "Error updating the existing admin user")

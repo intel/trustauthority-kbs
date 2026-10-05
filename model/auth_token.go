@@ -16,7 +16,10 @@ type JwtAuthz struct {
 	JwtSecretKeeper jwtStrategy.SecretsKeeper
 	AuthZStrategy   auth.Strategy
 	UserExistsFunc  func(uuid.UUID) (bool, error)
+	UserStateFunc   func(uuid.UUID) (*UserInfo, error)
 }
+
+const JWTAuthVersionExtension = "kbs_auth_version"
 
 type AuthTokenRequest struct {
 	// User account username for which authentication token is required

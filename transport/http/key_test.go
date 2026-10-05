@@ -8,17 +8,20 @@ package http
 
 import (
 	"bytes"
+	"intel/kbs/v1/constant"
 	"intel/kbs/v1/model"
 	"intel/kbs/v1/service"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	httpTransport "github.com/go-kit/kit/transport/http"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/onsi/gomega"
+	"github.com/shaj13/go-guardian/v2/auth"
 	jwtStrategy "github.com/shaj13/go-guardian/v2/auth/strategies/jwt"
 	"github.com/stretchr/testify/mock"
 )
@@ -793,6 +796,47 @@ func TestKeyTransferHandlerInvalidContentTypeHeader(t *testing.T) {
 		t.Errorf("expected error to be nil got %v", err)
 	}
 	g.Expect(recorder.Code).To(gomega.Equal(http.StatusUnsupportedMediaType))
+}
+
+func TestKeyTransferRejectsRevokedPermission(t *testing.T) {
+	userID := uuid.New()
+	info := auth.NewUserInfo("former-transfer-user", userID.String(), nil, auth.Extensions{
+		model.JWTAuthVersionExtension: {"2"},
+	})
+	transferToken, err := jwtStrategy.IssueAccessToken(
+		info,
+		jwtAuth.JwtSecretKeeper,
+		jwtStrategy.SetNamedScopes(constant.KeyTransfer),
+		jwtStrategy.SetExpDuration(time.Duration(constant.DefaultTokenExpiration)*time.Minute),
+	)
+	if err != nil {
+		t.Fatalf("issue transfer token: %v", err)
+	}
+
+	authz := *jwtAuth
+	authz.UserStateFunc = func(id uuid.UUID) (*model.UserInfo, error) {
+		if id != userID {
+			t.Fatalf("unexpected user ID %s", id)
+		}
+		return &model.UserInfo{
+			ID:          userID,
+			Permissions: []string{constant.KeySearch},
+			AuthVersion: 2,
+		}, nil
+	}
+
+	mockService := &MockService{}
+	handler := createMockHandlerWithAuth(mockService, &authz)
+	keyID := uuid.New()
+	req := httptest.NewRequest(http.MethodPost, "/kbs/v1/keys/"+keyID.String(), nil)
+	req.Header.Set("Authorization", "Bearer "+transferToken)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("got status %d, want %d", recorder.Code, http.StatusUnauthorized)
+	}
+	mockService.AssertNotCalled(t, "TransferKey", mock.Anything, mock.Anything)
 }
 
 func TestKeyTransferHandlerInvalidAcceptHeader(t *testing.T) {

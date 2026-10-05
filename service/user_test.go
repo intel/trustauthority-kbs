@@ -98,6 +98,42 @@ func TestUserUpdate(t *testing.T) {
 	g.Expect(err).NotTo(gomega.HaveOccurred())
 }
 
+func TestUserUpdateIncrementsAuthVersion(t *testing.T) {
+	userID := uuid.New()
+	store := &mocks.MockUserStore{UserStore: map[uuid.UUID]*model.UserInfo{
+		userID: {
+			ID:          userID,
+			Username:    "session-user",
+			Permissions: []string{"keys:transfer"},
+		},
+	}}
+	log = logrus.WithField("user", "session-test")
+	svc := LoggingMiddleware()(service{
+		repository: &repository.Repository{UserStore: store},
+	})
+	g := gomega.NewGomegaWithT(t)
+
+	permissionUpdate := &model.UpdateUserRequest{
+		ID: userID,
+		UpdateUser: &model.User{
+			Permissions: []string{"keys:search"},
+		},
+	}
+	_, err := svc.UpdateUser(adminCtx, permissionUpdate)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(store.UserStore[userID].AuthVersion).To(gomega.Equal(uint64(1)))
+
+	passwordUpdate := &model.UpdateUserRequest{
+		ID: userID,
+		UpdateUser: &model.User{
+			Password: "new-password",
+		},
+	}
+	_, err = svc.UpdateUser(adminCtx, passwordUpdate)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(store.UserStore[userID].AuthVersion).To(gomega.Equal(uint64(2)))
+}
+
 func TestUserUpdateExistingUsername(t *testing.T) {
 	g := gomega.NewGomegaWithT(t)
 

@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,7 +91,9 @@ func (svc service) CreateAuthToken(ctx context.Context, request model.AuthTokenR
 	}
 
 	// generate token
-	u := auth.NewUserInfo(request.Username, users[0].ID.String(), nil, nil)
+	u := auth.NewUserInfo(request.Username, users[0].ID.String(), nil, auth.Extensions{
+		model.JWTAuthVersionExtension: {strconv.FormatUint(users[0].AuthVersion, 10)},
+	})
 	ns := jwt.SetNamedScopes(users[0].Permissions...)
 	tokenExp := time.Duration(svc.config.BearerTokenValidityInMinutes) * time.Minute
 	exp := jwt.SetExpDuration(tokenExp)
