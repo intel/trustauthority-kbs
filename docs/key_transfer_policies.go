@@ -52,7 +52,7 @@ type KeyTransferPolicyCollection struct {
 //    | enforce_tcb_upto_date                        | The boolean value to enforce an up-to-date TCB. |
 //    | policy_ids                                   | A array of TD/Enclave Attestation Policy Ids. |
 //
-// x-permissions: key-transfer-policies:create
+// x-permissions: key_transfer_policies:create
 // security:
 // - bearerToken: []
 // produces:
@@ -200,7 +200,7 @@ type KeyTransferPolicyCollection struct {
 // description: |
 //   Retrieves a key transfer policy.
 //   Returns - The serialized KeyTransferPolicy Go struct object that was retrieved.
-// x-permissions: key-transfer-policies:search
+// x-permissions: key_transfer_policies:search
 // security:
 // - bearerToken: []
 // produces:
@@ -273,7 +273,7 @@ type KeyTransferPolicyCollection struct {
 //
 // description: |
 //   Deletes a key transfer policy.
-// x-permissions: key-transfer-policies:delete
+// x-permissions: key_transfer_policies:delete
 // security:
 // - bearerToken: []
 // parameters:
@@ -302,7 +302,7 @@ type KeyTransferPolicyCollection struct {
 // description: |
 //   Searches for key transfer policies.
 //   Returns - The collection of serialized KeyTransferPolicy Go struct objects.
-// x-permissions: key-transfer-policies:search
+// x-permissions: key_transfer_policies:search
 // security:
 // - bearerToken: []
 // produces:

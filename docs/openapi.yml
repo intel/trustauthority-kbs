@@ -869,7 +869,7 @@ paths:
                 - bearerToken: []
             tags:
                 - KeyTransferPolicies
-            x-permissions: key-transfer-policies:search
+            x-permissions: key_transfer_policies:search
             x-sample-call-endpoint: https://kbs.com:9443/kbs/v1/key-transfer-policies
             x-sample-call-output: |-
                 [
@@ -992,7 +992,7 @@ paths:
                 - bearerToken: []
             tags:
                 - KeyTransferPolicies
-            x-permissions: key-transfer-policies:create
+            x-permissions: key_transfer_policies:create
             x-sample-call-endpoint: https://kbs.com:9443/kbs/v1/key-transfer-policies
             x-sgx-sample-call-input: |
                 {
@@ -1114,7 +1114,7 @@ paths:
                 - bearerToken: []
             tags:
                 - KeyTransferPolicies
-            x-permissions: key-transfer-policies:delete
+            x-permissions: key_transfer_policies:delete
             x-sample-call-endpoint: https://kbs.com:9443/kbs/v1/key-transfer-policies/75d34bf4-80fb-4ca5-8602-a8d82e56b30d
         get:
             description: |
@@ -1154,7 +1154,7 @@ paths:
                 - bearerToken: []
             tags:
                 - KeyTransferPolicies
-            x-permissions: key-transfer-policies:search
+            x-permissions: key_transfer_policies:search
             x-sample-call-endpoint: https://kbs.com:9443/kbs/v1/key-transfer-policies/75d34bf4-80fb-4ca5-8602-a8d82e56b30d
             x-sample-call-output: |-
                 {

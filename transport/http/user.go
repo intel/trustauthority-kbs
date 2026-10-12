@@ -27,10 +27,13 @@ const (
 	Username = "username"
 )
 
-var (
-	allowedAPIs           = map[string]bool{"users": true, "keys": true, "key-transfer-policies": true}
-	allowedAPIPermissions = map[string]bool{"create": true, "delete": true, "search": true, "update": true, "transfer": true}
-)
+var knownPermissions = func() map[string]bool {
+	set := make(map[string]bool, len(constant.AdminPermissions))
+	for _, permission := range constant.AdminPermissions {
+		set[permission] = true
+	}
+	return set
+}()
 
 func setUserHandler(svc service.Service, router *mux.Router, options []httpTransport.ServerOption, auth *model.JwtAuthz) error {
 
@@ -277,12 +280,7 @@ func encodeSearchUserHTTPResponse(ctx context.Context, w http.ResponseWriter, re
 
 func validateUserPermissions(permissions []string) error {
 	for _, permission := range permissions {
-		apiPerm := strings.Split(permission, ":")
-		if len(apiPerm) != 2 {
-			log.Error("Invalid input for permission format")
-			return ErrInvalidRequest
-		}
-		if !allowedAPIs[apiPerm[0]] || !allowedAPIPermissions[apiPerm[1]] {
+		if !knownPermissions[permission] {
 			log.Error("Invalid input for permission")
 			return ErrInvalidRequest
 		}

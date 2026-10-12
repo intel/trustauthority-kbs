@@ -520,6 +520,20 @@ func TestUserUpdateHandlerEmptyRequest(t *testing.T) {
 	g.Expect(recorder.Code).To(gomega.Equal(http.StatusBadRequest))
 }
 
+func TestValidateUserPermissionsAcceptsOnlyDefinedPermissions(t *testing.T) {
+	g := gomega.NewGomegaWithT(t)
+
+	g.Expect(validateUserPermissions(constant.AdminPermissions)).To(gomega.Succeed())
+	for _, permission := range []string{
+		"key-transfer-policies:create",
+		"keys:*",
+		"users:transfer",
+		"users",
+	} {
+		g.Expect(validateUserPermissions([]string{permission})).To(gomega.MatchError(ErrInvalidRequest), permission)
+	}
+}
+
 func TestUserUpdateHandlerInvalidRequest(t *testing.T) {
 	g := gomega.NewGomegaWithT(t)
 	userCreateRes := &model.UserResponse{}

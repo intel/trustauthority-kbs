@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shaj13/go-guardian/v2/auth"
+	"github.com/shaj13/go-guardian/v2/auth/strategies/token"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -34,6 +36,10 @@ func (mw loggingMiddleware) CreateUser(ctx context.Context, createUserRequest *m
 }
 
 func (svc service) CreateUser(ctx context.Context, createUserRequest *model.User) (*model.UserResponse, error) {
+	if err := authorizePermissionGrant(ctx, createUserRequest.Permissions); err != nil {
+		return nil, err
+	}
+
 	// check if a user with same name exists already
 	existingUsers, err := svc.repository.UserStore.Search(&model.UserFilterCriteria{Username: createUserRequest.Username})
 	if err != nil {
@@ -85,6 +91,12 @@ func (svc service) UpdateUser(ctx context.Context, updateUserReq *model.UpdateUs
 	if user == nil || err != nil {
 		log.Errorf("user with the given ID does not exist. Failed to update user %s", updateUserReq.ID.String())
 		return nil, &HandledError{Code: http.StatusBadRequest, Message: "user with the given ID does not exist"}
+	}
+	if err := authorizeManageUser(ctx, user); err != nil {
+		return nil, err
+	}
+	if err := authorizePermissionGrant(ctx, updateUserReq.UpdateUser.Permissions); err != nil {
+		return nil, err
 	}
 
 	if updateUserReq.UpdateUser.Username != "" {
@@ -157,6 +169,12 @@ func (mw loggingMiddleware) DeleteUser(ctx context.Context, userID uuid.UUID) (i
 }
 
 func (svc service) DeleteUser(ctx context.Context, userID uuid.UUID) (interface{}, error) {
+	if target, err := svc.repository.UserStore.Retrieve(userID); err == nil && target != nil {
+		if err := authorizeManageUser(ctx, target); err != nil {
+			return nil, err
+		}
+	}
+
 	err := svc.repository.UserStore.Delete(userID)
 	if err != nil {
 		if err.Error() == RecordNotFound {
@@ -204,4 +222,52 @@ func getUserResponseFromUserInfo(userInfo *model.UserInfo) *model.UserResponse {
 		Username:    userInfo.Username,
 		Permissions: userInfo.Permissions,
 	}
+}
+
+func callerPermissions(ctx context.Context) (map[string]bool, error) {
+	caller := auth.UserFromCtx(ctx)
+	if caller == nil {
+		log.Error("user management request has no authenticated caller")
+		return nil, &HandledError{Code: http.StatusForbidden, Message: "Caller is not authorized to manage users"}
+	}
+	// Middleware rejects tokens whose scopes exceed the caller's live permissions.
+	scopes := token.GetNamedScopes(caller)
+	permissions := make(map[string]bool, len(scopes))
+	for _, scope := range scopes {
+		permissions[scope] = true
+	}
+	return permissions, nil
+}
+
+// authorizePermissionGrant prevents a caller from granting a permission it does not hold.
+func authorizePermissionGrant(ctx context.Context, requested []string) error {
+	if len(requested) == 0 {
+		return nil
+	}
+	callerPerms, err := callerPermissions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, permission := range requested {
+		if !callerPerms[permission] {
+			log.Errorf("caller attempted to grant permission %q it does not hold", permission)
+			return &HandledError{Code: http.StatusForbidden, Message: "Cannot grant a permission the caller does not hold"}
+		}
+	}
+	return nil
+}
+
+// authorizeManageUser prevents a caller from modifying an account more privileged than itself.
+func authorizeManageUser(ctx context.Context, target *model.UserInfo) error {
+	callerPerms, err := callerPermissions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, permission := range target.Permissions {
+		if !callerPerms[permission] {
+			log.Errorf("caller attempted to manage user %s holding permission %q", target.ID, permission)
+			return &HandledError{Code: http.StatusForbidden, Message: "Cannot manage a user holding permissions the caller does not hold"}
+		}
+	}
+	return nil
 }
