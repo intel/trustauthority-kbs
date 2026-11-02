@@ -27,6 +27,8 @@ import (
 
 var defend *defender.Defender
 
+const invalidCredentialsMessage = "Invalid username or password"
+
 func InitDefender(maxAttempts, intervalMins, lockoutDurationMins int) {
 	log = logrus.WithField("user", "system")
 	defend = defender.New(maxAttempts,
@@ -75,7 +77,7 @@ func (svc service) CreateAuthToken(ctx context.Context, request model.AuthTokenR
 		}
 		// introducing random delay to prevent authentication timing vulnerability in case of invalid user.
 		secureRandomDelay()
-		return "", &HandledError{Code: http.StatusUnauthorized, Message: "Invalid username or password"}
+		return "", &HandledError{Code: http.StatusUnauthorized, Message: invalidCredentialsMessage}
 	}
 
 	// match the password against the store passwordHash
@@ -87,7 +89,7 @@ func (svc service) CreateAuthToken(ctx context.Context, request model.AuthTokenR
 			log.Error("client is banned due to exceeded number of invalid attempts to get authorization token")
 			return "", &HandledError{Code: http.StatusTooManyRequests, Message: "maximum login attempts exceeded for this client. Banned"}
 		}
-		return "", &HandledError{Code: http.StatusUnauthorized, Message: "invalid username or password"}
+		return "", &HandledError{Code: http.StatusUnauthorized, Message: invalidCredentialsMessage}
 	}
 
 	// generate token
